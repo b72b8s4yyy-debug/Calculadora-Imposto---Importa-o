@@ -250,6 +250,28 @@ function computeSaida(p, result) {
 }
 
 // ---------------------------------------------------------------------------
+// AFRMM — Lei 10.893/2004, art. 6º, I, com redação da Lei 14.301/2022 (veto
+// derrubado, DOU 25/03/2022): 8% do frete na navegação de longo curso. O app
+// usava 25% (alíquota anterior a 2022) e COFINS-Importação 9,64% (a padrão é
+// 9,65%). migrarTributos() atualiza dados salvos que ainda tenham exatamente
+// esses valores antigos; qualquer valor ajustado à mão é mantido.
+// ---------------------------------------------------------------------------
+const FONTE_AFRMM = "AFRMM na navegação de longo curso (importação marítima): 8% do frete internacional (Lei 10.893/2004, art. 6º, I, com redação da Lei 14.301/2022; era 25% até 2022). Algumas cargas/rotas têm redução ou isenção — confirme se aplicável.";
+const FONTE_AFRMM_ANTIGA = "Alíquota padrão do AFRMM para carga geral em modal marítimo: 25% do frete internacional (Lei 10.893/2004, Fundo da Marinha Mercante). Algumas cargas/rotas têm redução ou isenção — confirme se aplicável.";
+
+function migrarTributos(s) {
+  if (!s || typeof s !== "object") return s;
+  const out = { ...s };
+  if (Number(out.afrmmAliquota) === 0.25) out.afrmmAliquota = 0.08;
+  if (out.fonteAFRMM === FONTE_AFRMM_ANTIGA) out.fonteAFRMM = FONTE_AFRMM;
+  if (Number(out.aliquotaCOFINS) === 0.0964) out.aliquotaCOFINS = 0.0965;
+  return out;
+}
+
+const migrarProdutos = (lista) =>
+  Array.isArray(lista) ? lista.map((p) => (p && p.state ? { ...p, state: migrarTributos(p.state) } : p)) : lista;
+
+// ---------------------------------------------------------------------------
 // Default state — produto-piloto: intercooler EA888 Gen 3
 // ---------------------------------------------------------------------------
 const DEFAULT_STATE = {
@@ -274,7 +296,7 @@ const DEFAULT_STATE = {
   portoEntrada: "Santos/SP",
   estadoDestino: "SP",
   despesasPortuarias: 800,
-  afrmmAliquota: 0.25,
+  afrmmAliquota: 0.08,
   taxaSiscomex: 154.23,
   despachante: 600,
   agenteCarga: 300,
@@ -285,7 +307,7 @@ const DEFAULT_STATE = {
   aliquotaII: 0.16,
   aliquotaIPI: 0.10,
   aliquotaPIS: 0.021,
-  aliquotaCOFINS: 0.0964,
+  aliquotaCOFINS: 0.0965,
   aliquotaICMS: 0.18,
   fcpICMS: null,
   creditoICMS: true,
@@ -296,7 +318,7 @@ const DEFAULT_STATE = {
   fonteIPI: "",
   fontePISCOFINS: "Alíquotas padrão do regime não cumulativo (Lei 10.865/2004): PIS-Importação 2,1% + COFINS-Importação 9,65%. Não variam por NCM nas tabelas oficiais usadas neste app — regimes especiais (ex.: monofásico de autopeças, Lei 10.485/2002) podem ter alíquota diferente; confirme se aplicável ao seu NCM.",
   fonteICMS: ICMS_FONTE,
-  fonteAFRMM: "Alíquota padrão do AFRMM para carga geral em modal marítimo: 25% do frete internacional (Lei 10.893/2004, Fundo da Marinha Mercante). Algumas cargas/rotas têm redução ou isenção — confirme se aplicável.",
+  fonteAFRMM: FONTE_AFRMM,
   fonteSiscomex: "Taxa de Utilização do Siscomex por Declaração de Importação (Receita Federal) — valor de referência atual R$ 154,23 por DI; adições extras têm taxa adicional.",
   precoVendaDesejado: 1200,
   precoMaximoMercado: 1500,
@@ -594,12 +616,12 @@ export default function ImportCalculator() {
       .then((saved) => {
         if (cancelled) return;
         if (saved) {
-          if (saved.state) setState(saved.state);
+          if (saved.state) setState(migrarTributos(saved.state));
           if (saved.suppliers) setSuppliers(saved.suppliers);
           if (saved.routes) setRoutes(saved.routes);
           // Aba não é restaurada de propósito — o app sempre abre na Home.
           if (saved.scenarioSelected) setScenarioSelected(saved.scenarioSelected);
-          if (saved.products) setProducts(saved.products);
+          if (saved.products) setProducts(migrarProdutos(saved.products));
         }
         setSyncStatus("synced");
       })
@@ -989,9 +1011,9 @@ export default function ImportCalculator() {
   const handleLoadSnapshot = (snap) => {
     if (!window.confirm(`Carregar a simulação "${snap.label || "(sem etiqueta)"}"? Isso substitui os dados atuais de Dados/Fornecedores/Produtos/Modal-Rota.`)) return;
     const d = snap.data || {};
-    if (d.state) setState(d.state);
+    if (d.state) setState(migrarTributos(d.state));
     if (d.suppliers) setSuppliers(d.suppliers);
-    if (d.products) setProducts(d.products);
+    if (d.products) setProducts(migrarProdutos(d.products));
     if (d.routes) setRoutes(d.routes);
     setEditingProductId(null);
     setTab("Dados");
@@ -1086,7 +1108,7 @@ export default function ImportCalculator() {
           O NCM é buscado automaticamente na <b>Tabela NCM vigente em 25/08/2026</b> que você enviou, e a alíquota de ICMS é preenchida
           automaticamente pelo estado de destino selecionado ({ICMS_FONTE}). II e IPI também são preenchidos automaticamente por NCM a partir da
           <b> {TEC_TIPI_FONTE}</b>. PIS-Importação, COFINS-Importação, AFRMM e Taxa Siscomex já vêm com as alíquotas padrão vigentes (2,1% / 9,65% /
-          25% do frete marítimo / R$ 154,23 por DI) — não variam por NCM nessas tabelas, exceto regimes especiais não cobertos pelos dados
+          8% do frete marítimo no longo curso / R$ 154,23 por DI) — não variam por NCM nessas tabelas, exceto regimes especiais não cobertos pelos dados
           carregados (ex.: monofásico de autopeças). Todos seguem editáveis em Dados → Tributos. Confirme tudo antes de qualquer operação real.
         </span>
       </div>
@@ -1304,7 +1326,7 @@ export default function ImportCalculator() {
                 <Field label="Fonte / data Siscomex" value={state.fonteSiscomex} onChange={set("fonteSiscomex")} type="text" />
                 <span className="text-[11px] col-span-2 italic" style={{ color: MUTED }}>
                   II e IPI são preenchidos automaticamente ao escolher o NCM acima, a partir da {TEC_TIPI_FONTE}, e variam por NCM. PIS-Importação
-                  (2,1%), COFINS-Importação (9,65%), AFRMM (25% do frete marítimo) e a Taxa Siscomex (R$ 154,23/DI) já vêm preenchidos com as
+                  (2,1%), COFINS-Importação (9,65%), AFRMM (8% do frete marítimo, longo curso) e a Taxa Siscomex (R$ 154,23/DI) já vêm preenchidos com as
                   alíquotas padrão vigentes (ver campos "Fonte" de cada um) — essas quatro não variam por NCM nas tabelas oficiais, exceto regimes
                   especiais (ex.: monofásico de autopeças) que não estão nos dados carregados. Todos seguem editáveis aqui caso você precise ajustar.
                 </span>
